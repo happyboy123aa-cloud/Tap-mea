@@ -1,0 +1,80 @@
+name: Build TapMe APK
+
+on:
+  push:
+    paths:
+      - '**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Prepare project
+        run: |
+          set -e
+
+          BUNDLE=$(find . -maxdepth 1 -iname 'TapMe-GitHub-No-Extract-Setup*.zip' -type f | head -n 1)
+          test -n "$BUNDLE"
+
+          mkdir -p bundle project
+          unzip -oq "$BUNDLE" -d bundle
+
+          GIF=$(find . -maxdepth 1 -type f -iname '*.gif' | head -n 1)
+          PIC=$(find . -maxdepth 1 -type f | grep -Ei '\.(jpg|jpeg|png|webp)$' | head -n 1)
+
+          if [ -n "$GIF" ]; then
+            unzip -oq bundle/TapMe-GIF.zip -d project
+            mkdir -p project/app/src/main/assets
+            cp "$GIF" project/app/src/main/assets/surprise.gif
+            echo "APP_KIND=GIF" >> "$GITHUB_ENV"
+
+          elif [ -n "$PIC" ]; then
+            unzip -oq bundle/TapMe-Picture.zip -d project
+            mkdir -p project/app/src/main/assets
+            cp "$PIC" project/app/src/main/assets/picture.jpg
+            echo "APP_KIND=Picture" >> "$GITHUB_ENV"
+
+          else
+            echo "ERROR: No image or GIF found"
+            ls -la
+            exit 1
+          fi
+
+      - name: Build APK
+        working-directory: project
+        run: gradle --no-daemon assembleDebug
+
+      - name: Rename APK
+        run: |
+          cp project/app/build/outputs/apk/debug/app-debug.apk TapMe.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TapMe
+          path: TapMe.apk
+          if-no-files-found: error
